@@ -1,0 +1,13 @@
+node_modules
+.next
+out
+dist
+coverage
+.convex
+.env
+.env.local
+.env.*.local
+*.log
+tsconfig.tsbuildinfo
+.DS_Store
+.vercel

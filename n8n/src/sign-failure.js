@@ -6,7 +6,7 @@ if (!secret || String(secret).length < 16 || !site) {
 }
 const workflow = String(raw.workflow?.name || "unknown").replace(/[\u0000-\u001F]/g, "").slice(0, 80);
 let message = String(raw.execution?.error?.message || "Workflow failed");
-message = message.replace(/[\u0000-\u001F]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 300);
+message = message.replace(/[\u0000-\u001F]+/g, " ").replace(/\s*\[line \d+\]/gi, "").replace(/\s+/g, " ").trim().slice(0, 300);
 const payload = {
   nonce: lendloopNonce(),
   workflow,

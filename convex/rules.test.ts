@@ -306,6 +306,12 @@ test("demo seed is idempotent and can attach listings to a real Clerk id", async
     true,
   );
 
+  const cleared = await t.mutation(internal.seed.resetDemo, {});
+  expect(cleared.tools).toBe(6);
+  expect(await t.query(api.tools.listPublic, {})).toEqual([]);
+  await t.mutation(internal.seed.loadDemo, {});
+  expect(await t.query(api.tools.listPublic, {})).toHaveLength(6);
+
   await t.mutation(internal.seed.loadDemo, { attachToClerkId: "user_real" });
   const me = person(t, "user_real");
   await me.mutation(api.users.sync, {});

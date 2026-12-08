@@ -38,15 +38,36 @@ async function clearDemo(ctx: MutationCtx) {
   for (const user of users) await ctx.db.delete(user._id);
 }
 
+export const resetDemo = internalMutation({
+  args: {},
+  returns: v.object({
+    tools: v.number(),
+    loans: v.number(),
+    users: v.number(),
+  }),
+  handler: async (ctx) => {
+    const [tools, loans, users] = await Promise.all([
+      ctx.db.query("tools").withIndex("by_seed", (q) => q.eq("seedTag", "demo")).collect(),
+      ctx.db.query("loans").withIndex("by_seed", (q) => q.eq("seedTag", "demo")).collect(),
+      ctx.db.query("users").withIndex("by_seed", (q) => q.eq("seedTag", "demo")).collect(),
+    ]);
+    await clearDemo(ctx);
+    return { tools: tools.length, loans: loans.length, users: users.length };
+  },
+});
+
 export const loadDemo = internalMutation({
-  args: { attachToClerkId: v.optional(v.string()) },
+  args: {
+    attachToClerkId: v.optional(v.string()),
+    reset: v.optional(v.boolean()),
+  },
   returns: v.object({
     tools: v.number(),
     loans: v.number(),
     attached: v.boolean(),
   }),
   handler: async (ctx, args) => {
-    await clearDemo(ctx);
+    if (args.reset !== false) await clearDemo(ctx);
     const now = Date.now();
     const today = currentDay();
 

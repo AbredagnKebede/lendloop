@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit && tsc --noEmit -p convex",
     "test": "vitest run",
     "seed": "convex run seed:loadDemo",
+    "seed:reset": "convex run seed:resetDemo",
     "codegen": "convex codegen --typecheck disable",
     "n8n:build": "node n8n/build-workflows.mjs"
   },

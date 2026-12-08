@@ -39,6 +39,8 @@ export function sanitizeWorkflowMessage(message: string): string {
     .replace(/[\u0000-\u001F]+/g, " ")
     .replace(/\s+/g, " ")
     .trim();
-  const redacted = cleaned.replace(/[A-Fa-f0-9]{32,}/g, "[redacted]");
+  const redacted = cleaned
+    .replace(/[A-Fa-f0-9]{32,}/g, "[redacted]")
+    .replace(/\s*\[line \d+\]/gi, "");
   return redacted.slice(0, 300);
 }

@@ -1,19 +1,38 @@
 "use client";
 
-import { SignInButton, UserButton } from "@clerk/nextjs";
+import { SignInButton, UserButton, useAuth } from "@clerk/nextjs";
 import { useQuery } from "convex/react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { api } from "../../convex/_generated/api";
 
+const redirectToBoard = {
+  forceRedirectUrl: "/board",
+  fallbackRedirectUrl: "/board",
+  signUpForceRedirectUrl: "/board",
+  signUpFallbackRedirectUrl: "/board",
+};
+
 export function SignInCta({ children }: { children: string }) {
   return (
     <div className="signin-cta inline-flex">
-      <SignInButton mode="redirect" forceRedirectUrl="/board">
+      <SignInButton mode="redirect" {...redirectToBoard}>
         {children}
       </SignInButton>
     </div>
   );
+}
+
+export function HomeCta({ signedOutLabel }: { signedOutLabel: string }) {
+  const { isLoaded, isSignedIn } = useAuth();
+  if (isLoaded && isSignedIn) {
+    return (
+      <Link href="/board" className="btn-primary">
+        Go to board
+      </Link>
+    );
+  }
+  return <SignInCta>{signedOutLabel}</SignInCta>;
 }
 
 export function PublicHeader() {
@@ -23,7 +42,7 @@ export function PublicHeader() {
         <Link href="/" className="font-serif text-2xl tracking-tight">
           LendLoop
         </Link>
-        <SignInCta>Sign in</SignInCta>
+        <HomeCta signedOutLabel="Sign in" />
       </div>
     </header>
   );

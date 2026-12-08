@@ -1,7 +1,7 @@
 import { v } from "convex/values";
 import { availabilityFor } from "../shared/dates";
 import { LIMITS, cleanDescription, cleanName } from "../shared/text";
-import { ensureUser, fail, isAdmin, requireProfile } from "./lib/auth";
+import { ensureUser, fail, isAdmin, requireIdentity, requireProfile, userByClerkId } from "./lib/auth";
 import { currentDay } from "./lib/clock";
 import { notifyParty } from "./lib/notify";
 import { boardToolValidator } from "./lib/shapes";
@@ -80,8 +80,9 @@ export const listBoard = query({
   args: { category: v.optional(categoryValidator) },
   returns: v.array(boardToolValidator),
   handler: async (ctx, args) => {
-    const { user } = await requireProfile(ctx);
-    return await boardRows(ctx, user._id, args.category);
+    const identity = await requireIdentity(ctx);
+    const user = await userByClerkId(ctx, identity.subject);
+    return await boardRows(ctx, user?._id ?? null, args.category);
   },
 });
 
@@ -200,7 +201,7 @@ export const remove = mutation({
           borrower,
           user,
           "loan.declined",
-          "Borrower notified that the listing was removed.",
+          "Listing removed",
         );
       }
     }

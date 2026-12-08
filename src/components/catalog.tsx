@@ -1,6 +1,7 @@
 "use client";
 
-import { useQuery } from "convex/react";
+import { useAuth } from "@clerk/nextjs";
+import { usePreloadedQuery, useQuery, type Preloaded } from "convex/react";
 import { useState } from "react";
 import { CATEGORIES, CATEGORY_LABELS, CONDITION_LABELS } from "@shared/categories";
 import type { Category } from "@shared/categories";
@@ -40,12 +41,10 @@ function CategoryFilter({
   );
 }
 
-export function PublicCatalog() {
+function PublicList({ tools }: { tools: { name: string; category: Category }[] | undefined }) {
   const [category, setCategory] = useState<Category | "all">("all");
-  const tools = useQuery(
-    api.tools.listPublic,
-    category === "all" ? {} : { category },
-  );
+  const visible =
+    tools?.filter((tool) => category === "all" || tool.category === category) ?? [];
 
   return (
     <section className="mt-10" aria-labelledby="available-tools">
@@ -61,15 +60,19 @@ export function PublicCatalog() {
       <div className="mt-6">
         {tools === undefined ? (
           <LoadingBlock label="Loading tools" />
-        ) : tools.length === 0 ? (
+        ) : visible.length === 0 ? (
           <EmptyState
-            title="Nothing listed yet"
-            body="When neighbors add tools, they show up here without any owner details."
-            action={<SignInCta>Sign in to lend or borrow</SignInCta>}
+            title={tools.length === 0 ? "Nothing listed yet" : "No tools in this category"}
+            body={
+              tools.length === 0
+                ? "When neighbors add tools, they show up here without any owner details."
+                : "Try another category."
+            }
+            action={tools.length === 0 ? <SignInCta>Sign in to lend or borrow</SignInCta> : undefined}
           />
         ) : (
           <ul className="grid gap-3 sm:grid-cols-2">
-            {tools.map((tool) => (
+            {visible.map((tool) => (
               <li key={`${tool.category}-${tool.name}`} className="card">
                 <h3 className="font-serif text-xl">{tool.name}</h3>
                 <p className="mt-2 text-sm text-mist">{CATEGORY_LABELS[tool.category]}</p>
@@ -82,21 +85,39 @@ export function PublicCatalog() {
   );
 }
 
+export function PublicCatalog({
+  preloaded,
+}: {
+  preloaded: Preloaded<typeof api.tools.listPublic> | null;
+}) {
+  if (preloaded) return <PreloadedPublicCatalog preloaded={preloaded} />;
+  return <LivePublicCatalog />;
+}
+
+function PreloadedPublicCatalog({
+  preloaded,
+}: {
+  preloaded: Preloaded<typeof api.tools.listPublic>;
+}) {
+  const tools = usePreloadedQuery(preloaded);
+  return <PublicList tools={tools} />;
+}
+
+function LivePublicCatalog() {
+  const tools = useQuery(api.tools.listPublic, {});
+  return <PublicList tools={tools} />;
+}
+
 export function Board() {
-  const me = useQuery(api.users.me);
+  const { isLoaded, isSignedIn } = useAuth();
   const [category, setCategory] = useState<Category | "all">("all");
-  const tools = useQuery(
-    api.tools.listBoard,
-    me?.ready ? (category === "all" ? {} : { category }) : "skip",
-  );
+  const tools = useQuery(api.tools.listBoard, isLoaded && isSignedIn ? {} : "skip");
+  const visible = tools?.filter((tool) => category === "all" || tool.category === category);
   const [listingOpen, setListingOpen] = useState(false);
   const [request, setRequest] = useState<{ id: Id<"tools">; name: string } | null>(null);
 
-  if (me === undefined || (me?.ready && tools === undefined)) {
+  if (!isLoaded || (isSignedIn && tools === undefined)) {
     return <LoadingBlock label="Loading the board" />;
-  }
-  if (!me?.ready) {
-    return <LoadingBlock label="Setting up your profile" />;
   }
 
   return (
@@ -116,14 +137,14 @@ export function Board() {
         <CategoryFilter value={category} onChange={setCategory} />
       </div>
       <div className="mt-6">
-        {tools && tools.length === 0 ? (
+        {visible && visible.length === 0 ? (
           <EmptyState
             title="No tools in this category"
             body="Try another category, or list something you are willing to lend."
           />
         ) : (
           <ul className="grid gap-3 sm:grid-cols-2">
-            {tools?.map((tool) => (
+            {visible?.map((tool) => (
               <li key={tool.id} className="card flex flex-col">
                 <div className="flex items-start justify-between gap-3">
                   <h2 className="font-serif text-2xl">{tool.name}</h2>

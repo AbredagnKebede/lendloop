@@ -1,7 +1,23 @@
+import { preloadQuery } from "convex/nextjs";
+import type { Preloaded } from "convex/react";
 import { PublicCatalog } from "@/components/catalog";
-import { PublicHeader, SignInCta } from "@/components/shell";
+import { HomeCta, PublicHeader } from "@/components/shell";
+import { api } from "../../convex/_generated/api";
 
-export default function HomePage() {
+export const dynamic = "force-dynamic";
+
+async function preloadedTools(): Promise<Preloaded<typeof api.tools.listPublic> | null> {
+  const url = process.env.NEXT_PUBLIC_CONVEX_URL;
+  if (!url || url.includes("placeholder")) return null;
+  try {
+    return await preloadQuery(api.tools.listPublic, {});
+  } catch {
+    return null;
+  }
+}
+
+export default async function HomePage() {
+  const preloaded = await preloadedTools();
   return (
     <>
       <PublicHeader />
@@ -17,9 +33,9 @@ export default function HomePage() {
           what they can spare, ask for a few days, and get a reminder if something stays out.
         </p>
         <div className="mt-6">
-          <SignInCta>Sign in to lend or borrow</SignInCta>
+          <HomeCta signedOutLabel="Sign in to lend or borrow" />
         </div>
-        <PublicCatalog />
+        <PublicCatalog preloaded={preloaded} />
       </main>
     </>
   );

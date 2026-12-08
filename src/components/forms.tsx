@@ -4,11 +4,12 @@ import { useMutation, useQuery } from "convex/react";
 import { useId, useState, type FormEvent } from "react";
 import { CATEGORIES, CATEGORY_LABELS, CONDITIONS, CONDITION_LABELS } from "@shared/categories";
 import type { Category, Condition } from "@shared/categories";
-import { addDays } from "@shared/dates";
+import { addDays, RANGE_MESSAGES, validateLoanRange } from "@shared/dates";
 import { cleanDescription, cleanName } from "@shared/text";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
-import { Field, Modal, useBusy } from "./feedback";
+import { messageFromError } from "@/lib/errors";
+import { Field, Modal, useBusy, useToast } from "./feedback";
 
 export function ToolFormDialog({
   open,
@@ -41,6 +42,7 @@ export function ToolFormDialog({
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
+    event.stopPropagation();
     const nextErrors: Record<string, string> = {};
     if (!cleanName(name)) nextErrors.name = "Use 2 to 80 characters.";
     if (!cleanDescription(description)) nextErrors.description = "Add a short description, up to 500 characters.";
@@ -62,7 +64,7 @@ export function ToolFormDialog({
 
   return (
     <Modal open={open} title={toolId ? "Edit listing" : "List a tool"} onClose={onClose}>
-      <form onSubmit={onSubmit} className="grid gap-4">
+      <form noValidate onSubmit={onSubmit} className="grid gap-4">
         <Field id={nameId} label="Name" error={errors.name}>
           <input
             id={nameId}
@@ -143,54 +145,84 @@ export function RequestDialog({
 }) {
   const calendar = useQuery(api.calendar.today);
   const requestLoan = useMutation(api.loans.requestLoan);
-  const { pending, run } = useBusy();
+  const push = useToast();
+  const [pending, setPending] = useState(false);
   const startId = useId();
   const endId = useId();
   const today = calendar?.today ?? "";
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
+  const [fieldErrors, setFieldErrors] = useState<{ start?: string; end?: string }>({});
+  const [formError, setFormError] = useState<string | null>(null);
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
+    event.stopPropagation();
     if (!toolId) return;
-    const ok = await run(
-      "request",
-      async () => {
-        await requestLoan({ toolId, startDate, endDate });
-      },
-      "Request sent to the lender.",
-    );
-    if (ok) onClose();
+    if (!today) {
+      setFormError("The calendar is still loading. Try again in a moment.");
+      return;
+    }
+    const issue = validateLoanRange(startDate, endDate, today);
+    if (issue === "invalid_start" || issue === "start_in_past") {
+      setFieldErrors({ start: RANGE_MESSAGES[issue] });
+      setFormError(null);
+      return;
+    }
+    if (issue) {
+      setFieldErrors({ end: RANGE_MESSAGES[issue] });
+      setFormError(null);
+      return;
+    }
+    setFieldErrors({});
+    setFormError(null);
+    setPending(true);
+    try {
+      await requestLoan({ toolId, startDate, endDate });
+      push("Request sent to the lender.");
+      onClose();
+    } catch (error) {
+      setFormError(messageFromError(error));
+    } finally {
+      setPending(false);
+    }
   }
 
   const suggestedEnd = startDate ? addDays(startDate, 2) : "";
 
   return (
     <Modal open={open} title={`Borrow ${toolName}`} onClose={onClose}>
-      <form onSubmit={onSubmit} className="grid gap-4">
+      <form noValidate onSubmit={onSubmit} className="grid gap-4">
         <p className="text-sm leading-6 text-mist">
           Pick the days you need it. Dates are calendar days in {calendar?.timeZone ?? "UTC"}, and a
           loan can run up to 90 days.
         </p>
-        <Field id={startId} label="Start date">
+        {formError ? (
+          <p role="alert" className="text-sm text-clay">
+            {formError}
+          </p>
+        ) : null}
+        <Field id={startId} label="Start date" error={fieldErrors.start}>
           <input
             id={startId}
             className="input"
             type="date"
             required
-            min={today || undefined}
             value={startDate}
+            aria-invalid={Boolean(fieldErrors.start)}
+            aria-describedby={fieldErrors.start ? `${startId}-error` : undefined}
             onChange={(event) => setStartDate(event.target.value)}
           />
         </Field>
-        <Field id={endId} label="End date">
+        <Field id={endId} label="End date" error={fieldErrors.end}>
           <input
             id={endId}
             className="input"
             type="date"
             required
-            min={startDate || today || undefined}
             value={endDate}
+            aria-invalid={Boolean(fieldErrors.end)}
+            aria-describedby={fieldErrors.end ? `${endId}-error` : undefined}
             onChange={(event) => setEndDate(event.target.value)}
           />
         </Field>
@@ -207,7 +239,7 @@ export function RequestDialog({
           <button type="button" className="btn-ghost" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className="btn-primary" disabled={pending !== null || !toolId}>
+          <button type="submit" className="btn-primary" disabled={pending || !toolId}>
             {pending ? "Sending…" : "Send request"}
           </button>
         </div>

@@ -66,13 +66,8 @@ export const overview = query({
 
     const loans = await ctx.db.query("loans").order("desc").take(100);
     const loanViews = await toLoanViews(ctx, loans, user._id);
-    const systemEvents = await ctx.db
-      .query("automationEvents")
-      .withIndex("by_scope", (q) => q.eq("scope", "system"))
-      .collect();
-    const activity = systemEvents
-      .sort((a, b) => b.createdAt - a.createdAt)
-      .slice(0, 20)
+    const recentEvents = await ctx.db.query("automationEvents").order("desc").take(20);
+    const activity = recentEvents
       .map((event) => ({
         id: event._id,
         kind: event.kind,

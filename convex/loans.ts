@@ -71,7 +71,7 @@ export const requestLoan = mutation({
         lender,
         user,
         "loan.requested",
-        "Lender notified of this request.",
+        "Lender notified",
       );
     }
     return loanId;
@@ -105,7 +105,7 @@ export const decide = mutation({
           borrower,
           user,
           "loan.declined",
-          "Borrower notified that the request was declined.",
+          "Request declined",
         );
       }
       return null;
@@ -135,7 +135,7 @@ export const decide = mutation({
         borrower,
         user,
         "loan.approved",
-        "Borrower notified that the request was approved.",
+        "Request approved",
       );
     }
     for (const other of sameTool) {
@@ -151,7 +151,7 @@ export const decide = mutation({
           otherBorrower,
           user,
           "loan.declined",
-          "Borrower notified that another request was approved for those dates.",
+          "Another request was approved for those dates",
         );
       }
     }
@@ -181,7 +181,7 @@ export const cancel = mutation({
         lender,
         user,
         "loan.cancelled",
-        "Lender notified that the request was cancelled.",
+        "Request cancelled",
       );
     }
     return null;
@@ -212,7 +212,7 @@ export const markReturned = mutation({
         borrower,
         user,
         "loan.returned",
-        "Borrower notified that the tool was marked returned.",
+        "Marked returned",
       );
     }
     return null;

@@ -16,22 +16,33 @@ import {
 } from "./feedback";
 import { ToolFormDialog } from "./forms";
 
+const hiddenFromMembers = new Set([
+  "notification_skipped",
+  "dispatch_failed",
+  "workflow_error",
+]);
+
+function activityLine(event: { kind: string; summary: string; createdAt: number }) {
+  if (hiddenFromMembers.has(event.kind)) return null;
+  if (event.kind === "reminder_sent") return `Reminder sent ${formatAgo(event.createdAt)}`;
+  return `${event.summary.replace(/\.$/, "")} · ${formatAgo(event.createdAt)}`;
+}
+
 function Activity({
   events,
 }: {
   events: { id: Id<"automationEvents">; kind: string; summary: string; createdAt: number }[];
 }) {
-  if (events.length === 0) {
-    return <p className="text-sm text-mist">No automation activity yet.</p>;
+  const lines = events
+    .map((event) => ({ id: event.id, text: activityLine(event) }))
+    .filter((line): line is { id: Id<"automationEvents">; text: string } => line.text !== null);
+  if (lines.length === 0) {
+    return <p className="text-sm text-mist">No updates yet.</p>;
   }
   return (
     <ul className="mt-3 space-y-1 text-sm text-mist">
-      {events.map((event) => (
-        <li key={event.id}>
-          {event.kind === "reminder_sent"
-            ? `Reminder sent ${formatAgo(event.createdAt)}`
-            : `${event.summary} · ${formatAgo(event.createdAt)}`}
-        </li>
+      {lines.map((line) => (
+        <li key={line.id}>{line.text}</li>
       ))}
     </ul>
   );
@@ -135,7 +146,7 @@ export function MyRequests() {
   return (
     <div>
       <h1 className="font-serif text-4xl">My requests</h1>
-      <p className="mt-2 text-sm text-mist">Loans you have asked for, including reminders from the daily n8n workflow.</p>
+      <p className="mt-2 text-sm text-mist">Loans you have asked for, and a note when a reminder goes out.</p>
       <div className="mt-6">
         {loans.length === 0 ? (
           <EmptyState title="No requests yet" body="Find a tool on the board and ask for the days you need it." />

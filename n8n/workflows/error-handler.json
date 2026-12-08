@@ -1,0 +1,116 @@
+{
+  "name": "LendLoop Error Handler",
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "nodes": [
+    {
+      "id": "c3a3b3d3-1111-4111-8111-111111111111",
+      "name": "Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "c3a3b3d3-2222-4222-8222-222222222222",
+      "name": "Sign failure report",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        280,
+        0
+      ],
+      "parameters": {
+        "jsCode": "function lendloopCanonical(fields) {\n  return Object.keys(fields)\n    .sort()\n    .map((key) => encodeURIComponent(key) + \"=\" + encodeURIComponent(fields[key] ?? \"\"))\n    .join(\"&\");\n}\n\nfunction lendloopSign(secret, timestamp, fields) {\n  const crypto = require(\"crypto\");\n  const message = timestamp + \".\" + lendloopCanonical(fields);\n  return crypto.createHmac(\"sha256\", secret).update(message).digest(\"hex\");\n}\n\nfunction lendloopSafeEqual(expected, received) {\n  const crypto = require(\"crypto\");\n  const left = String(expected).trim().toLowerCase();\n  const right = String(received).trim().toLowerCase();\n  if (!/^[0-9a-f]{64}$/.test(left) || !/^[0-9a-f]{64}$/.test(right)) return false;\n  return crypto.timingSafeEqual(Buffer.from(left, \"utf8\"), Buffer.from(right, \"utf8\"));\n}\n\nfunction lendloopNonce() {\n  return require(\"crypto\").randomBytes(16).toString(\"hex\");\n}\n\nfunction lendloopTimestamp() {\n  return String(Math.floor(Date.now() / 1000));\n}\n\nconst raw = $input.first().json;\nconst secret = $env.LENDLOOP_INBOUND_SECRET;\nconst site = $env.CONVEX_SITE_URL;\nif (!secret || String(secret).length < 16 || !site) {\n  throw new Error(\"Cannot report the failure because Convex signing env is not set\");\n}\nconst workflow = String(raw.workflow?.name || \"unknown\").replace(/[\\u0000-\\u001F]/g, \"\").slice(0, 80);\nlet message = String(raw.execution?.error?.message || \"Workflow failed\");\nmessage = message.replace(/[\\u0000-\\u001F]+/g, \" \").replace(/\\s*\\[line \\d+\\]/gi, \"\").replace(/\\s+/g, \" \").trim().slice(0, 300);\nconst payload = {\n  nonce: lendloopNonce(),\n  workflow,\n  message,\n  loanId: \"\",\n};\nconst timestamp = lendloopTimestamp();\nconst signature = lendloopSign(String(secret), timestamp, payload);\nreturn [\n  {\n    json: {\n      url: String(site).replace(/\\/$/, \"\") + \"/n8n/failures\",\n      timestamp,\n      signature,\n      payload,\n      summary: workflow + \": \" + message,\n    },\n  },\n];"
+      }
+    },
+    {
+      "id": "c3a3b3d3-3333-4333-8333-333333333333",
+      "name": "Report failure",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        560,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.url }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "X-LendLoop-Timestamp",
+              "value": "={{ $json.timestamp }}"
+            },
+            {
+              "name": "X-LendLoop-Signature",
+              "value": "={{ $json.signature }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.payload) }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "id": "c3a3b3d3-4444-4444-8444-444444444444",
+      "name": "Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        220
+      ],
+      "parameters": {
+        "content": "Do not set an error workflow on this workflow, or a reporting failure will call itself. The execution list still shows the failure if the write-back cannot be signed. The message stored in Convex is truncated and long hex strings are left to Convex to redact.",
+        "width": 480,
+        "height": 150
+      }
+    }
+  ],
+  "connections": {
+    "Error Trigger": {
+      "main": [
+        [
+          {
+            "node": "Sign failure report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sign failure report": {
+      "main": [
+        [
+          {
+            "node": "Report failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}

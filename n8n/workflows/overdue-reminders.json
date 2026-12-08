@@ -1,0 +1,275 @@
+{
+  "name": "LendLoop Overdue Reminders",
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "UTC"
+  },
+  "nodes": [
+    {
+      "id": "c2a2b2d2-1111-4111-8111-111111111111",
+      "name": "Every day",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 1,
+              "triggerAtHour": 15,
+              "triggerAtMinute": 0
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "c2a2b2d2-2222-4222-8222-222222222222",
+      "name": "Sign overdue request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        260,
+        0
+      ],
+      "parameters": {
+        "jsCode": "function lendloopCanonical(fields) {\n  return Object.keys(fields)\n    .sort()\n    .map((key) => encodeURIComponent(key) + \"=\" + encodeURIComponent(fields[key] ?? \"\"))\n    .join(\"&\");\n}\n\nfunction lendloopSign(secret, timestamp, fields) {\n  const crypto = require(\"crypto\");\n  const message = timestamp + \".\" + lendloopCanonical(fields);\n  return crypto.createHmac(\"sha256\", secret).update(message).digest(\"hex\");\n}\n\nfunction lendloopSafeEqual(expected, received) {\n  const crypto = require(\"crypto\");\n  const left = String(expected).trim().toLowerCase();\n  const right = String(received).trim().toLowerCase();\n  if (!/^[0-9a-f]{64}$/.test(left) || !/^[0-9a-f]{64}$/.test(right)) return false;\n  return crypto.timingSafeEqual(Buffer.from(left, \"utf8\"), Buffer.from(right, \"utf8\"));\n}\n\nfunction lendloopNonce() {\n  return require(\"crypto\").randomBytes(16).toString(\"hex\");\n}\n\nfunction lendloopTimestamp() {\n  return String(Math.floor(Date.now() / 1000));\n}\n\nconst secret = $env.LENDLOOP_INBOUND_SECRET;\nconst site = $env.CONVEX_SITE_URL;\nif (!secret || String(secret).length < 16) {\n  throw new Error(\"LENDLOOP_INBOUND_SECRET is not set\");\n}\nif (!site) {\n  throw new Error(\"CONVEX_SITE_URL is not set\");\n}\nconst payload = { nonce: lendloopNonce() };\nconst timestamp = lendloopTimestamp();\nconst signature = lendloopSign(String(secret), timestamp, payload);\nreturn [\n  {\n    json: {\n      url: String(site).replace(/\\/$/, \"\") + \"/n8n/overdue-loans\",\n      timestamp,\n      signature,\n      payload,\n    },\n  },\n];"
+      }
+    },
+    {
+      "id": "c2a2b2d2-3333-4333-8333-333333333333",
+      "name": "Fetch overdue loans",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        520,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.url }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "X-LendLoop-Timestamp",
+              "value": "={{ $json.timestamp }}"
+            },
+            {
+              "name": "X-LendLoop-Signature",
+              "value": "={{ $json.signature }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.payload) }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "id": "c2a2b2d2-4444-4444-8444-444444444444",
+      "name": "Expand loans",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        780,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const response = $input.first().json;\nconst loans = Array.isArray(response.loans) ? response.loans : [];\nreturn loans.map((loan) => ({ json: loan }));"
+      }
+    },
+    {
+      "id": "c2a2b2d2-5555-4555-8555-555555555555",
+      "name": "Log reminder",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1040,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const loan = $input.first().json;\nconst notification = {\n  channel: \"mock\",\n  to: loan.borrowerEmail,\n  subject: \"Please return \" + loan.toolName,\n  body: \"Hi \" + loan.borrowerName + \", \" + loan.toolName + \" was due \" + loan.endDate + \".\",\n};\nreturn [{ json: { ...loan, notification } }];"
+      }
+    },
+    {
+      "id": "c2a2b2d2-6666-4666-8666-666666666666",
+      "name": "Sign reminder write-back",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1300,
+        0
+      ],
+      "parameters": {
+        "jsCode": "function lendloopCanonical(fields) {\n  return Object.keys(fields)\n    .sort()\n    .map((key) => encodeURIComponent(key) + \"=\" + encodeURIComponent(fields[key] ?? \"\"))\n    .join(\"&\");\n}\n\nfunction lendloopSign(secret, timestamp, fields) {\n  const crypto = require(\"crypto\");\n  const message = timestamp + \".\" + lendloopCanonical(fields);\n  return crypto.createHmac(\"sha256\", secret).update(message).digest(\"hex\");\n}\n\nfunction lendloopSafeEqual(expected, received) {\n  const crypto = require(\"crypto\");\n  const left = String(expected).trim().toLowerCase();\n  const right = String(received).trim().toLowerCase();\n  if (!/^[0-9a-f]{64}$/.test(left) || !/^[0-9a-f]{64}$/.test(right)) return false;\n  return crypto.timingSafeEqual(Buffer.from(left, \"utf8\"), Buffer.from(right, \"utf8\"));\n}\n\nfunction lendloopNonce() {\n  return require(\"crypto\").randomBytes(16).toString(\"hex\");\n}\n\nfunction lendloopTimestamp() {\n  return String(Math.floor(Date.now() / 1000));\n}\n\nconst secret = $env.LENDLOOP_INBOUND_SECRET;\nconst site = $env.CONVEX_SITE_URL;\nconst loan = $input.first().json;\nif (!secret || String(secret).length < 16 || !site) {\n  throw new Error(\"Convex signing env is not set\");\n}\nconst payload = {\n  nonce: lendloopNonce(),\n  loanId: String(loan.loanId),\n  day: String(loan.day),\n  status: \"sent\",\n  idempotencyKey: String(loan.idempotencyKey),\n};\nconst timestamp = lendloopTimestamp();\nconst signature = lendloopSign(String(secret), timestamp, payload);\nreturn [\n  {\n    json: {\n      url: String(site).replace(/\\/$/, \"\") + \"/n8n/reminders\",\n      timestamp,\n      signature,\n      payload,\n    },\n  },\n];"
+      }
+    },
+    {
+      "id": "c2a2b2d2-7777-4777-8777-777777777777",
+      "name": "Write reminder",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1560,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.url }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "X-LendLoop-Timestamp",
+              "value": "={{ $json.timestamp }}"
+            },
+            {
+              "name": "X-LendLoop-Signature",
+              "value": "={{ $json.signature }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.payload) }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "id": "c2a2b2d2-8888-4888-8888-888888888888",
+      "name": "Check write-back",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1820,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const body = $input.first().json;\nif (!body || body.ok !== true) {\n  const reason = body && body.error ? String(body.error) : \"write_back_failed\";\n  throw new Error(\"Reminder write-back was rejected: \" + reason.slice(0, 80));\n}\nreturn [{ json: { ok: true, duplicate: Boolean(body.duplicate) } }];"
+      }
+    },
+    {
+      "id": "c2a2b2d2-9999-4999-8999-999999999999",
+      "name": "Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        220
+      ],
+      "parameters": {
+        "content": "Runs at 15:00 UTC (07:00 America/Los_Angeles). Convex decides which loans are overdue using LENDLOOP_TIMEZONE. HTTP nodes retry 3 times. Set the error workflow to LendLoop Error Handler so a failed run stays visible. The reminder log is a mock notification; swap in an email node with a credential you create in n8n if you want real mail.",
+        "width": 520,
+        "height": 180
+      }
+    }
+  ],
+  "connections": {
+    "Every day": {
+      "main": [
+        [
+          {
+            "node": "Sign overdue request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sign overdue request": {
+      "main": [
+        [
+          {
+            "node": "Fetch overdue loans",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch overdue loans": {
+      "main": [
+        [
+          {
+            "node": "Expand loans",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Expand loans": {
+      "main": [
+        [
+          {
+            "node": "Log reminder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log reminder": {
+      "main": [
+        [
+          {
+            "node": "Sign reminder write-back",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sign reminder write-back": {
+      "main": [
+        [
+          {
+            "node": "Write reminder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write reminder": {
+      "main": [
+        [
+          {
+            "node": "Check write-back",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}

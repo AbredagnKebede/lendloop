@@ -1,0 +1,192 @@
+{
+  "name": "LendLoop Request Notification",
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "nodes": [
+    {
+      "id": "c1a1b1d1-1111-4111-8111-111111111111",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "lendloop-request",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "webhookId": "lendloop-request"
+    },
+    {
+      "id": "c1a1b1d1-2222-4222-8222-222222222222",
+      "name": "Verify signature",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        280,
+        0
+      ],
+      "parameters": {
+        "jsCode": "function lendloopCanonical(fields) {\n  return Object.keys(fields)\n    .sort()\n    .map((key) => encodeURIComponent(key) + \"=\" + encodeURIComponent(fields[key] ?? \"\"))\n    .join(\"&\");\n}\n\nfunction lendloopSign(secret, timestamp, fields) {\n  const crypto = require(\"crypto\");\n  const message = timestamp + \".\" + lendloopCanonical(fields);\n  return crypto.createHmac(\"sha256\", secret).update(message).digest(\"hex\");\n}\n\nfunction lendloopSafeEqual(expected, received) {\n  const crypto = require(\"crypto\");\n  const left = String(expected).trim().toLowerCase();\n  const right = String(received).trim().toLowerCase();\n  if (!/^[0-9a-f]{64}$/.test(left) || !/^[0-9a-f]{64}$/.test(right)) return false;\n  return crypto.timingSafeEqual(Buffer.from(left, \"utf8\"), Buffer.from(right, \"utf8\"));\n}\n\nfunction lendloopNonce() {\n  return require(\"crypto\").randomBytes(16).toString(\"hex\");\n}\n\nfunction lendloopTimestamp() {\n  return String(Math.floor(Date.now() / 1000));\n}\n\nconst FIELDS = [\n  \"event\",\n  \"loanId\",\n  \"toolName\",\n  \"recipientEmail\",\n  \"counterpartyName\",\n  \"status\",\n  \"startDate\",\n  \"endDate\",\n];\nconst TOLERANCE_SECONDS = 300;\nconst secret = $env.LENDLOOP_OUTBOUND_SECRET;\nconst root = $input.first().json;\nconst headers = root.headers ?? {};\nconst body = root.body && typeof root.body === \"object\" ? root.body : root;\n\nfunction headerValue(name) {\n  const value = headers[name] ?? headers[name.toLowerCase()] ?? \"\";\n  return Array.isArray(value) ? String(value[0] ?? \"\") : String(value);\n}\n\nconst timestamp = headerValue(\"x-lendloop-timestamp\");\nconst signature = headerValue(\"x-lendloop-signature\");\nconst fields = {};\nlet missing = false;\nfor (const key of FIELDS) {\n  const value = body[key];\n  if (typeof value !== \"string\") missing = true;\n  fields[key] = typeof value === \"string\" ? value : \"\";\n}\n\nlet valid = false;\nlet reason = \"bad_signature\";\nif (!secret || String(secret).length < 16) {\n  reason = \"not_configured\";\n} else if (missing) {\n  reason = \"invalid_body\";\n} else if (!/^\\d{10}$/.test(timestamp)) {\n  reason = \"invalid_timestamp\";\n} else if (Math.abs(Math.floor(Date.now() / 1000) - Number(timestamp)) > TOLERANCE_SECONDS) {\n  reason = \"timestamp_out_of_range\";\n} else {\n  const expected = lendloopSign(String(secret), timestamp, fields);\n  valid = lendloopSafeEqual(expected, signature);\n  reason = valid ? \"\" : \"bad_signature\";\n}\n\nconst notification = valid\n  ? {\n      channel: \"mock\",\n      to: fields.recipientEmail,\n      subject: fields.event + \": \" + fields.toolName,\n      body: [fields.counterpartyName, fields.status, fields.startDate, \"to\", fields.endDate].join(\" \"),\n    }\n  : null;\n\nreturn [\n  {\n    json: {\n      valid,\n      reason,\n      notification,\n      event: fields.event,\n      loanId: fields.loanId,\n    },\n  },\n];"
+      }
+    },
+    {
+      "id": "c1a1b1d1-3333-4333-8333-333333333333",
+      "name": "Signature valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        560,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-valid",
+              "leftValue": "={{ $json.valid }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "c1a1b1d1-4444-4444-8444-444444444444",
+      "name": "Log notification",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        840,
+        -80
+      ],
+      "parameters": {
+        "jsCode": "const item = $input.first().json;\nreturn [{ json: item }];"
+      }
+    },
+    {
+      "id": "c1a1b1d1-5555-4555-8555-555555555555",
+      "name": "Respond OK",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1100,
+        -80
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: true }) }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "id": "c1a1b1d1-6666-4666-8666-666666666666",
+      "name": "Respond unauthorized",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        840,
+        140
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: false, error: $json.reason }) }}",
+        "options": {
+          "responseCode": 401
+        }
+      }
+    },
+    {
+      "id": "c1a1b1d1-7777-4777-8777-777777777777",
+      "name": "Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        260
+      ],
+      "parameters": {
+        "content": "After import, open Workflow settings and set Error workflow to LendLoop Error Handler. Secrets come from $env, not from this file. Activate the workflow, then set Convex N8N_WEBHOOK_URL to the production URL ending in /webhook/lendloop-request.",
+        "width": 460,
+        "height": 160
+      }
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Verify signature",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify signature": {
+      "main": [
+        [
+          {
+            "node": "Signature valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Signature valid?": {
+      "main": [
+        [
+          {
+            "node": "Log notification",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond unauthorized",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log notification": {
+      "main": [
+        [
+          {
+            "node": "Respond OK",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}

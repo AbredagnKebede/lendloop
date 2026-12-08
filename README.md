@@ -9,7 +9,7 @@ I kept the product small on purpose: one board, two roles, two workflows. The ru
 About five minutes once you have a Clerk app and a Convex account.
 
 1. `cp .env.example .env.local` and fill the Clerk and Convex values. Copy it to `.env` as well if you want Docker Compose to read the n8n values.
-2. In Clerk, create a JWT template named `convex`:
+2. In the Clerk dashboard, open JWT templates and edit the template named `convex`. It has to include the role claim exactly like this, or everyone stays a member:
 
 ```json
 {
@@ -20,11 +20,13 @@ About five minutes once you have a Clerk app and a Convex account.
 }
 ```
 
-Set your user's public metadata to `{ "role": "admin" }` if you want the admin page. Everyone else stays a member. Sign out and back in after changing it.
+The Convex preset does not add `role` until you put that line in. To make a user an admin: Users → the person → Metadata → Public, set `{ "role": "admin" }`, then they sign out and sign in again so Clerk issues a new token. Omit the metadata, or set `"role": "member"`, for everyone else.
+
+Sign-up and sign-in send people to `/board`. If a new Google account sits on `/sign-up/protect-check`, turn Bot protection off for the development instance: Clerk Dashboard → Configure → Attack protection → Bot sign-up protection. That check is worth having in production.
 
 3. `npx convex dev`. In the Convex dashboard set `CLERK_JWT_ISSUER_DOMAIN` to your Clerk Frontend API URL (the issuer, like `https://your-app.clerk.accounts.dev`).
 4. `npm run dev`, open the site, and sign in.
-5. Optional demo data, after your user exists: `npx convex run seed:loadDemo '{"attachToClerkId":"user_..."}'`. Without the id it still fills the public board with fictional neighbors.
+5. Optional demo data, after your user exists: `npx convex run seed:loadDemo '{"attachToClerkId":"user_..."}'`. Without the id it still fills the public board with fictional neighbors. Running it again replaces the previous demo rows. `npx convex run seed:resetDemo` removes only those demo rows.
 6. Optional n8n: set `N8N_ENCRYPTION_KEY` and the two HMAC secrets, then `docker compose up -d`. Import the workflows as described in [n8n/README.md](n8n/README.md). Put the same secrets in Convex as `LENDLOOP_OUTBOUND_SECRET` and `LENDLOOP_INBOUND_SECRET`, and set `N8N_WEBHOOK_URL` to `http://localhost:5678/webhook/lendloop-request`.
 
 `npm test`, `npm run lint`, `npm run typecheck`, and `npm run build` do not need live keys. CI uses obvious placeholders.
@@ -165,6 +167,20 @@ The workflow test checks that HTTP nodes retry and that the exported JSON embeds
 - Add an audit record that includes the admin's id for removes and trusted toggles. I store a short summary today. I would not store the raw webhook body.
 - Serve tool photos from Convex storage with the same ownership checks as the listing.
 - Replace the mock notification with a provider that can report bounces, and keep the payload as small as it is now.
+
+## Verification log
+
+What I actually ran:
+
+- `npm run lint`, `npm run typecheck`, `npm test` (authorization, date rules, HMAC including expired timestamps, idempotent reminder write-back, seed reset), and `npm run build`.
+- Pushed the Convex functions to the dev deployment and ran `seed:loadDemo`. The public query returned six tools, name and category only.
+- Browser pass on the Vercel deploy: Google sign-in, category filter, list a tool, request, incoming, and delete with confirmation. Sign-up can stall on Clerk's bot check until that protection is turned off for the dev instance.
+- n8n from `docker-compose.yml`, image `n8nio/n8n:1.123.104`, with `LENDLOOP_OUTBOUND_SECRET` and `LENDLOOP_INBOUND_SECRET` set to the same values as Convex. `N8N_WEBHOOK_URL` is still unset on Convex: this machine is not a public webhook target, so Convex does not call n8n. I called n8n locally instead.
+- Request webhook `POST /webhook/lendloop-request`: a correctly signed body returned 200 `{ "ok": true }`; a bad signature returned 401 `bad_signature`; a timestamp ten minutes old returned 401 `timestamp_out_of_range`.
+- Overdue workflow against the live Convex HTTP endpoint: the first run wrote one reminder for the overdue camp stove loan and the loan activity gained "Reminder sent". The second run did not add another reminder row.
+- A workflow that throws on purpose invoked LendLoop Error Handler, which wrote a `workflow_error` row back to Convex. In n8n 1.123 the error workflow's startup log says it has no trigger node; it still runs when another workflow fails. Link it in the workflow settings after import, as `n8n/README.md` says.
+
+On this VM the Docker bridge could not open outbound connections, so the container was started with host networking for the test. The compose file is unchanged and is what you should use on a normal machine.
 
 ## Scripts
 
